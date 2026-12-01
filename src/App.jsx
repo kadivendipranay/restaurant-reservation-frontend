@@ -7,30 +7,42 @@ import {
   useLocation,
 } from "react-router-dom";
 
+// Notifications
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 
-// Pages
+// Public pages
 import Home from "./pages/Home";
 import Login from "./pages/Login";
-import AdminPage from "./pages/AdminPage";
-import UserPage from "./pages/UserPage";
 import FoodRecommendations from "./pages/FoodRecommendations";
-import Checkout from "./pages/Checkout";
 
-// Components
+// Customer pages
+import UserPage from "./pages/UserPage";
+import Checkout from "./pages/Checkout";
+import OrderConfirmation from "./pages/OrderConfirmation";
+import MyOrders from "./pages/MyOrders";
+
+// Admin pages
+import AdminPage from "./pages/AdminPage";
+
+// Global components
 import ProtectedRoute from "./components/ProtectedRoute";
 import AIChatbot from "./components/AIChatbot";
 
-// Global shopping cart
+// Global context
 import { CartProvider } from "./context/CartContext";
 
+/**
+ * Reset scroll position when navigating
+ * between application pages.
+ */
 function ScrollToTop() {
   const { pathname } = useLocation();
 
   useEffect(() => {
     window.scrollTo({
       top: 0,
+      left: 0,
       behavior: "instant",
     });
   }, [pathname]);
@@ -38,57 +50,101 @@ function ScrollToTop() {
   return null;
 }
 
-function App() {
+/**
+ * ReserveDine application routes.
+ */
+function AppRoutes() {
+  return (
+    <Routes>
+      {/* ==============================
+          PUBLIC ROUTES
+      ============================== */}
+
+      <Route path="/" element={<Home />} />
+
+      <Route path="/login" element={<Login />} />
+
+      <Route
+        path="/food-recommendations"
+        element={<FoodRecommendations />}
+      />
+
+      {/* ==============================
+          CUSTOMER ROUTES
+      ============================== */}
+
+      <Route
+        path="/user"
+        element={
+          <ProtectedRoute allowedRole="USER">
+            <UserPage />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/checkout"
+        element={
+          <ProtectedRoute allowedRole="USER">
+            <Checkout />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/my-orders"
+        element={
+          <ProtectedRoute allowedRole="USER">
+            <MyOrders />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/order-confirmation/:orderId"
+        element={
+          <ProtectedRoute allowedRole="USER">
+            <OrderConfirmation />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ==============================
+          ADMIN ROUTES
+      ============================== */}
+
+      <Route
+        path="/admin"
+        element={
+          <ProtectedRoute allowedRole="ADMIN">
+            <AdminPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* ==============================
+          FALLBACK ROUTE
+      ============================== */}
+
+      <Route
+        path="*"
+        element={<Navigate to="/" replace />}
+      />
+    </Routes>
+  );
+}
+
+/**
+ * Root application component.
+ */
+export default function App() {
   return (
     <CartProvider>
+      {/* Global navigation behavior */}
       <ScrollToTop />
 
-      <Routes>
-        {/* Public routes */}
-        <Route path="/" element={<Home />} />
-
-        <Route path="/login" element={<Login />} />
-
-        <Route
-          path="/food-recommendations"
-          element={<FoodRecommendations />}
-        />
-
-        {/* Protected customer routes */}
-        <Route
-          path="/user"
-          element={
-            <ProtectedRoute allowedRole="USER">
-              <UserPage />
-            </ProtectedRoute>
-          }
-        />
-
-        <Route
-          path="/checkout"
-          element={
-            <ProtectedRoute allowedRole="USER">
-              <Checkout />
-            </ProtectedRoute>
-          }
-        />
-
-        {/* Protected admin routes */}
-        <Route
-          path="/admin"
-          element={
-            <ProtectedRoute allowedRole="ADMIN">
-              <AdminPage />
-            </ProtectedRoute>
-          }
-        />
-
-        {/* Fallback route */}
-        <Route
-          path="*"
-          element={<Navigate to="/" replace />}
-        />
-      </Routes>
+      {/* Application routing */}
+      <AppRoutes />
 
       {/* Global AI assistant */}
       <AIChatbot />
@@ -100,10 +156,11 @@ function App() {
         newestOnTop
         closeOnClick
         pauseOnHover
+        pauseOnFocusLoss
+        draggable
+        limit={3}
         theme="light"
       />
     </CartProvider>
   );
 }
-
-export default App;

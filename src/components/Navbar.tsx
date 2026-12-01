@@ -1,4 +1,4 @@
-
+//Navbar.tsx
 import { useEffect, useId, useRef, useState } from "react";
 import {
   Link,
@@ -46,7 +46,8 @@ export default function Navbar() {
   const accountId = useId();
   const isAuthenticated = Boolean(token);
   const normalizedRole = (role || "").toUpperCase();
-  const isAdmin = normalizedRole === "ADMIN";
+  const isAdmin = isAuthenticated && normalizedRole === "ADMIN";
+  const isCustomer = isAuthenticated && normalizedRole === "USER";
   const hasDashboard =
     isAuthenticated &&
     (isAdmin || normalizedRole === "USER");
@@ -268,6 +269,19 @@ export default function Navbar() {
             Explore Food
           </NavLink>
 
+          {isCustomer && (
+            <NavLink
+              to="/my-orders"
+              onClick={closeMenus}
+              className={({ isActive }) =>
+                `rdn-link rdn-orders-mobile${isActive ? " active-link" : ""}`
+              }
+            >
+              <ShoppingBag size={18} aria-hidden="true" />
+              My Orders
+            </NavLink>
+          )}
+
           <Link
             to="/#about"
             onClick={closeMenus}
@@ -326,14 +340,15 @@ export default function Navbar() {
                   to={dashboard}
                   onClick={closeMenus}
                 >
-                  <CalendarDays
-                    size={18}
-                    aria-hidden="true"
-                  />
+                  {isAdmin ? (
+                    <LayoutDashboard size={18} aria-hidden="true" />
+                  ) : (
+                    <CalendarDays size={18} aria-hidden="true" />
+                  )}
 
                   {isAdmin
                     ? "Admin Dashboard"
-                    : "My Reservations"}
+                    : "Customer Dashboard"}
                 </NavLink>
               )}
 
@@ -372,7 +387,7 @@ export default function Navbar() {
                   <span className="rdn-account-label">
                     {isAdmin
                       ? "Restaurant administration"
-                      : "Guest account"}
+                      : "Customer account"}
                   </span>
 
                   {hasDashboard && (
@@ -389,6 +404,13 @@ export default function Navbar() {
                         ? "Admin Dashboard"
                         : "User Dashboard"}
                     </Link>
+                  )}
+
+                  {isCustomer && (
+                    <NavLink to="/my-orders" onClick={closeMenus}>
+                      <ShoppingBag size={17} aria-hidden="true" />
+                      My Orders
+                    </NavLink>
                   )}
 
                   <button
@@ -414,36 +436,38 @@ export default function Navbar() {
 
       {/* SHOPPING CART AND MOBILE MENU */}
       <div className="rdn-quick-actions">
-        <Link
-          to="/food-recommendations?cart=1"
-          className={`rdn-cart-link ${
-            cartCount > 0 ? "has-items" : ""
-          }`}
-          onClick={closeMenus}
-          aria-label={`View shopping cart, ${cartCount} items`}
-        >
-          <span className="rdn-cart-icon">
-            <ShoppingBag
-              size={22}
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-
-            {cartCount > 0 && (
-              <span
-                className="rdn-cart-count"
-                key={cartCount}
+        {!isAdmin && (
+          <Link
+            to="/food-recommendations?cart=1"
+            className={`rdn-cart-link ${
+              cartCount > 0 ? "has-items" : ""
+            }`}
+            onClick={closeMenus}
+            aria-label={`View shopping cart, ${cartCount} items`}
+          >
+            <span className="rdn-cart-icon">
+              <ShoppingBag
+                size={22}
+                strokeWidth={1.8}
                 aria-hidden="true"
-              >
-                {cartCount > 99 ? "99+" : cartCount}
-              </span>
-            )}
-          </span>
+              />
 
-          <span className="rdn-cart-text">
-            Cart
-          </span>
-        </Link>
+              {cartCount > 0 && (
+                <span
+                  className="rdn-cart-count"
+                  key={cartCount}
+                  aria-hidden="true"
+                >
+                  {cartCount > 99 ? "99+" : cartCount}
+                </span>
+              )}
+            </span>
+
+            <span className="rdn-cart-text">
+              Cart
+            </span>
+          </Link>
+        )}
 
         <button
           ref={toggleRef}

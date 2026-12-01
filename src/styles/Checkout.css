@@ -1,3 +1,4 @@
+/*Checkout.css*/
 .rd-checkout { --green:#103b2d; --gold:#efbf5b; --cream:#fffaf0; --ink:#193a2d; min-height:100vh; background:#f5efe3; color:var(--ink); font-family:"DM Sans",Arial,sans-serif; }
 .rd-checkout *, .rd-checkout *::before,.rd-checkout *::after { box-sizing:border-box; }
 .rd-checkout .rd-co-main { max-width:1240px; margin:auto; padding:36px 24px 100px; }

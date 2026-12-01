@@ -1,11 +1,8 @@
-
 import axios from "axios";
 import { getSession } from "../utils/auth";
 
 const API = axios.create({
-  baseURL:
-    import.meta.env.VITE_API_BASE_URL ||
-    "https://restaurant-reservation-backend-6va5.onrender.com/api",
+  baseURL: "http://localhost:5000/api",
 });
 
 API.interceptors.request.use((req) => {

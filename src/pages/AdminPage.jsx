@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+//AdminPage.jsx
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
   CheckCircle2,
@@ -29,6 +30,7 @@ import API from "../api/api";
 import Navbar from "../components/Navbar";
 import Spinner from "../components/Spinner";
 import AdminTableManager from "../components/AdminTableManager";
+import AdminOrderManager from "../components/AdminOrderManager";
 import { toast } from "react-toastify";
 import {
   BarChart,
@@ -89,8 +91,15 @@ export default function AdminPage() {
   const [insightsLoading, setInsightsLoading] = useState(true);
   const [floorRefreshKey, setFloorRefreshKey] = useState(0);
 
+  const [reservationError, setReservationError] = useState("");
+  const reservationRequest = useRef(0);
+  const insightsRequest = useRef(0);
+  const actionLock = useRef(false);
+
   const fetchAllReservations = useCallback(async () => {
+    const request = ++reservationRequest.current;
     setLoading(true);
+    setReservationError("");
     try {
       const response = await API.get("/reservations/all", {
         params: {
@@ -101,11 +110,17 @@ export default function AdminPage() {
           date: appliedFilters.date,
         },
       });
+      if (request !== reservationRequest.current) return;
       const result = response?.data || {};
+      if (!Array.isArray(result.data)) throw new Error("Invalid reservation response");
       setReservations(Array.isArray(result.data) ? result.data : []);
       setTotal(num(result.total));
-      setPages(Math.max(1, num(result.pages) || 1));
+      const lastPage = Math.max(1, num(result.pages) || 1);
+      setPages(lastPage);
+      if (page > lastPage) setPage(lastPage);
     } catch (error) {
+      if (request !== reservationRequest.current) return;
+      setReservationError(error?.response?.data?.message || "Unable to load reservations. Please try again.");
       setReservations([]);
       setTotal(0);
       setPages(1);
@@ -114,31 +129,35 @@ export default function AdminPage() {
           "Unable to load reservations. Please try again."
       );
     } finally {
-      setLoading(false);
+      if (request === reservationRequest.current) setLoading(false);
     }
   }, [page, statusFilter, appliedFilters]);
 
   useEffect(() => {
     fetchAllReservations();
+    return () => { reservationRequest.current += 1; };
   }, [fetchAllReservations]);
 
   const fetchInsights = useCallback(async () => {
+    const request = ++insightsRequest.current;
     setInsightsLoading(true);
     try {
       const response = await API.get("/insights");
-      setInsights(response?.data || null);
+      if (request === insightsRequest.current) setInsights(response?.data || null);
     } catch (error) {
+      if (request !== insightsRequest.current) return;
       setInsights(null);
       toast.error(
         error?.response?.data?.message || "Unable to load admin insights."
       );
     } finally {
-      setInsightsLoading(false);
+      if (request === insightsRequest.current) setInsightsLoading(false);
     }
   }, []);
 
   useEffect(() => {
     fetchInsights();
+    return () => { insightsRequest.current += 1; };
   }, [fetchInsights]);
 
   const handleSearch = (event) => {
@@ -161,20 +180,23 @@ export default function AdminPage() {
   };
 
   const performAdminAction = async (id, action, successMessage) => {
-    if (actionLoadingId || !id) return;
+    if (actionLock.current || !id) return;
     if (!window.confirm("Are you sure you want to continue?")) return;
+    actionLock.current = true;
     setActionLoadingId(id);
     setActionLoadingLabel(action);
     try {
       const response = await API.patch(`/reservations/${action}/${id}`);
       toast.success(response?.data?.message || successMessage);
       setFloorRefreshKey((prev) => prev + 1);
-      await Promise.all([fetchAllReservations(), fetchInsights()]);
+      await fetchInsights();
+      setAppliedFilters((current) => ({ ...current }));
     } catch (error) {
       toast.error(
         error?.response?.data?.message || "Unable to update the reservation."
       );
     } finally {
+      actionLock.current = false;
       setActionLoadingId(null);
       setActionLoadingLabel("");
     }
@@ -215,7 +237,12 @@ export default function AdminPage() {
       "Status",
     ];
 
-    const escapeCsv = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+    // Prevent spreadsheet formula injection from user-provided fields.
+    const escapeCsv = (val) => {
+      let text = String(val ?? "");
+      if (/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text;
+      return `"${text.replace(/"/g, '""')}"`;
+    };
 
     const rows = reservations.map((r) => [
       r._id,
@@ -234,7 +261,7 @@ export default function AdminPage() {
       .map((row) => row.map(escapeCsv).join(","))
       .join("\n");
 
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob(["\uFEFF", csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -245,7 +272,7 @@ export default function AdminPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success("Reservations exported to CSV.");
   };
 
@@ -278,8 +305,8 @@ export default function AdminPage() {
             </span>
             <h1>Admin Dashboard</h1>
             <p>
-              Your reservation command centre. Track bookings, review trends, and
-              keep every service running smoothly.
+              Your restaurant command centre. Manage food orders, reservations,
+              payments, and daily operations in one place.
             </p>
             <div className="welcome-meta">
               <span>
@@ -297,7 +324,10 @@ export default function AdminPage() {
           <div className="welcome-decoration welcome-decoration-two" />
         </section>
 
-        <section className="admin-panel insights-panel" aria-label="Admin insights">
+        {/* Food Order Management */}
+        <AdminOrderManager />
+
+        <section className="admin-panel insights-panel" aria-busy={insightsLoading} aria-label="Admin insights">
           <div className="panel-heading">
             <div>
               <span className="section-kicker">PERFORMANCE OVERVIEW</span>
@@ -687,7 +717,7 @@ export default function AdminPage() {
           </form>
         </section>
 
-        <section className="admin-panel reservations-panel">
+        <section className="admin-panel reservations-panel" aria-busy={loading}>
           <div className="panel-heading reservation-list-heading">
             <div>
               <span className="section-kicker">BOOKING MANAGEMENT</span>
@@ -703,7 +733,7 @@ export default function AdminPage() {
                 onClick={handleExportCSV}
                 disabled={loading || reservations.length === 0}
               >
-                <Download size={16} /> Export CSV
+                <Download size={16} /> Export page CSV
               </button>
               <span className="results-count">
                 {total} {total === 1 ? "result" : "results"}
@@ -714,6 +744,14 @@ export default function AdminPage() {
           {loading ? (
             <div className="admin-loading">
               <Spinner text="Loading reservations..." />
+            </div>
+          ) : reservationError ? (
+            <div className="admin-empty-state" role="alert">
+              <h3>Unable to load reservations</h3>
+              <p>{reservationError}</p>
+              <button type="button" className="admin-btn secondary-btn" onClick={fetchAllReservations}>
+                <RefreshCw size={16} /> Try again
+              </button>
             </div>
           ) : reservations.length === 0 ? (
             <div className="admin-empty-state">
@@ -905,7 +943,7 @@ export default function AdminPage() {
                 type="button"
                 className="pagination-btn"
                 onClick={handlePreviousPage}
-                disabled={loading || page <= 1}
+                disabled={loading || Boolean(reservationError) || page <= 1}
               >
                 <ChevronLeft size={16} /> Previous
               </button>
@@ -913,7 +951,7 @@ export default function AdminPage() {
                 type="button"
                 className="pagination-btn next-page-btn"
                 onClick={handleNextPage}
-                disabled={loading || page >= pages}
+                disabled={loading || Boolean(reservationError) || page >= pages}
               >
                 Next <ChevronRight size={16} />
               </button>

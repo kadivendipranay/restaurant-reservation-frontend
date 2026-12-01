@@ -1,5 +1,8 @@
+//UserPage.jsx
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { ShoppingBag, Utensils, CalendarDays, ArrowRight, RefreshCw } from "lucide-react";
+import { getMyOrders } from "../services/orderService";
 import API from "../api/api";
 import Navbar from "../components/Navbar";
 import Spinner from "../components/Spinner";
@@ -62,6 +65,95 @@ const formatTime = (slot) => {
 
 const getErrorMessage = (error, fallback) =>
   error?.response?.data?.message || error?.message || fallback;
+
+
+const ORDER_LABELS = {
+  PLACED: "Placed", CONFIRMED: "Confirmed", PREPARING: "Preparing",
+  READY: "Ready", OUT_FOR_DELIVERY: "Out for delivery",
+  COMPLETED: "Completed", CANCELLED: "Cancelled",
+};
+const ORDER_TYPES = { DINE_IN: "Dine-in", TAKEAWAY: "Takeaway", DELIVERY: "Delivery" };
+const orderPrice = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+
+function FoodOrderOverview() {
+  const [orders, setOrders] = useState([]);
+  const [total, setTotal] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    async function load() {
+      try {
+        const response = await getMyOrders(1, 3);
+        if (!response?.success || !Array.isArray(response.data)) {
+          throw new Error(response?.message || "Unable to load food orders.");
+        }
+        if (active) {
+          setOrders(response.data.slice(0, 3));
+          setTotal(response.pagination?.total ?? null);
+        }
+      } catch (err) {
+        if (active) setError(getErrorMessage(err, "Unable to load food orders."));
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => { active = false; };
+  }, [refresh]);
+
+  const jumpTo = (id) => document.getElementById(id)?.scrollIntoView({ block: "start" });
+
+  return (
+    <section className="ud-food-overview" aria-label="Customer shortcuts and food orders">
+      <nav className="ud-quick-grid" aria-label="Dashboard shortcuts">
+        <button type="button" className="ud-quick" onClick={() => jumpTo("ud-book-table")}>
+          <CalendarDays aria-hidden="true" /><span><strong>Book a table</strong><small>Plan your next visit</small></span><ArrowRight size={18} />
+        </button>
+        <button type="button" className="ud-quick" onClick={() => jumpTo("ud-reservations")}>
+          <CalendarDays aria-hidden="true" /><span><strong>My reservations</strong><small>Manage table bookings</small></span><ArrowRight size={18} />
+        </button>
+        <Link className="ud-quick" to="/my-orders">
+          <ShoppingBag aria-hidden="true" /><span><strong>My orders</strong><small>{loading || error || total === null ? "View order history" : `${total} total orders`}</small></span><ArrowRight size={18} />
+        </Link>
+        <Link className="ud-quick" to="/food-recommendations">
+          <Utensils aria-hidden="true" /><span><strong>Explore food</strong><small>Discover our menu</small></span><ArrowRight size={18} />
+        </Link>
+      </nav>
+      <section className="dashboard-panel ud-recent" aria-labelledby="ud-recent-title">
+        <div className="ud-recent-heading">
+          <div><span className="panel-kicker">YOUR FOOD JOURNEY</span><h2 id="ud-recent-title">Recent food orders</h2><p>Your latest orders, all in one place.</p></div>
+          <div className="ud-recent-actions">
+            <button type="button" className="ud-order-refresh" disabled={loading} onClick={() => setRefresh(v => v + 1)} aria-label="Refresh food orders"><RefreshCw size={18} /> Refresh</button>
+            <Link className="ud-order-link" to="/my-orders">View all orders <ArrowRight size={16} /></Link>
+          </div>
+        </div>
+        {loading ? <div role="status" className="ud-order-empty">Loading your food orders…</div> : error ? (
+          <div className="ud-order-empty"><p role="alert">{error}</p><button type="button" onClick={() => setRefresh(v => v + 1)}>Try again</button></div>
+        ) : orders.length === 0 ? (
+          <div className="ud-order-empty"><ShoppingBag size={32} /><h3>No food orders yet</h3><p>Discover your next favourite dish.</p><Link className="ud-order-link" to="/food-recommendations">Explore menu <ArrowRight size={16} /></Link></div>
+        ) : (
+          <div className="ud-recent-grid">
+            {orders.map(order => {
+              const items = Array.isArray(order.items) ? order.items : [];
+              const first = items[0];
+              return <article className="ud-order-card" key={order._id}>
+                <div className="ud-order-top"><img src={first?.image || "/images/food-spread.avif"} alt="" loading="lazy" onError={e => { if (!e.currentTarget.dataset.fallback) { e.currentTarget.dataset.fallback = "1"; e.currentTarget.src = "/images/food-spread.avif"; } }} /><div><h3>{first?.name || "Food order"}</h3><small>{items.length > 1 ? `+ ${items.length - 1} more dishes · ` : ""}{ORDER_TYPES[order.orderType] || order.orderType}</small></div></div>
+                <div className="ud-order-meta"><span className={`ud-order-status ud-order-status-${String(order.status).toLowerCase()}`}>{ORDER_LABELS[order.status] || order.status}</span><strong>{orderPrice.format(order.totalAmount)}</strong></div>
+                <small className="ud-order-ref">{order.orderNumber}</small>
+                <Link className="ud-order-link" to={`/order-confirmation/${encodeURIComponent(order._id)}`}>View details <ArrowRight size={16} /></Link>
+              </article>;
+            })}
+          </div>
+        )}
+      </section>
+    </section>
+  );
+}
 
 export default function UserPage() {
   const navigate = useNavigate();
@@ -193,7 +285,7 @@ export default function UserPage() {
     setGuests(String(reservation.guests || "2"));
     setOccasion(reservation.occasion || "None");
     setSpecialRequests(reservation.specialRequests || "");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    document.getElementById("ud-book-table")?.scrollIntoView({ block: "start" });
   };
 
   const handleSubmitReservation = async (event) => {
@@ -294,8 +386,8 @@ export default function UserPage() {
               Your next great meal <span>starts here.</span>
             </h1>
             <p>
-              Book your table, customize your occasion, and make every meal
-              special.
+              Book your table, explore our menu, and manage your food orders
+              in one place.
             </p>
             <div className="welcome-highlights">
               <span>
@@ -322,6 +414,8 @@ export default function UserPage() {
             <span className="art-spark spark-two">✦</span>
           </div>
         </section>
+
+        <FoodOrderOverview />
 
         <section className="stats-grid" aria-label="Reservation overview">
           <article className="stat-card stat-card-amber">
@@ -357,7 +451,7 @@ export default function UserPage() {
         </section>
 
         <div className="dashboard-columns">
-          <section className="dashboard-panel booking-panel">
+          <section id="ud-book-table" className="dashboard-panel booking-panel">
             <div className="panel-heading">
               <div className="panel-icon">✦</div>
               <div>
@@ -539,7 +633,7 @@ export default function UserPage() {
             </form>
           </section>
 
-          <section className="dashboard-panel reservations-panel">
+          <section id="ud-reservations" className="dashboard-panel reservations-panel">
             <div className="reservations-title-row">
               <div>
                 <span className="panel-kicker">YOUR ACTIVITY</span>
