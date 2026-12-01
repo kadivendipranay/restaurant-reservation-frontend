@@ -1,4 +1,5 @@
 
+// Order service for ReserveDine application
 import API from "../api/api";
 
 // Calculate order summary using server-side prices
@@ -32,9 +33,11 @@ export const getMyOrders = async (page = 1, limit = 10) => {
 };
 
 // Retrieve individual order details
-export const getOrderById = async (orderId) => {
+// Supports cancellation and request timeout
+export const getOrderById = async (orderId, config = {}) => {
   const response = await API.get(
-    `/orders/${encodeURIComponent(orderId)}`
+    `/orders/${encodeURIComponent(orderId)}`,
+    config
   );
 
   return response.data;

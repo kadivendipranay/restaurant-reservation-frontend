@@ -31,6 +31,7 @@ import AIChatbot from "./components/AIChatbot";
 
 // Global context
 import { CartProvider } from "./context/CartContext";
+import { useAuth } from "./context/AuthContext";
 
 /**
  * Reset scroll position when navigating
@@ -48,6 +49,32 @@ function ScrollToTop() {
   }, [pathname]);
 
   return null;
+}
+
+/**
+ * Role-aware AI assistant.
+ *
+ * Available for guests and customers.
+ * Hidden for administrators and admin routes.
+ */
+function GlobalAIChatbot() {
+  const { pathname } = useLocation();
+  const { token, role } = useAuth();
+
+  const normalizedRole = (role || "").toUpperCase();
+
+  const isAdmin =
+    Boolean(token) && normalizedRole === "ADMIN";
+
+  const isAdminRoute =
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/");
+
+  if (isAdmin || isAdminRoute) {
+    return null;
+  }
+
+  return <AIChatbot />;
 }
 
 /**
@@ -146,8 +173,8 @@ export default function App() {
       {/* Application routing */}
       <AppRoutes />
 
-      {/* Global AI assistant */}
-      <AIChatbot />
+      {/* Role-aware AI assistant */}
+      <GlobalAIChatbot />
 
       {/* Global notifications */}
       <ToastContainer

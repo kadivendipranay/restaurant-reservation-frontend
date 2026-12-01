@@ -1,5 +1,5 @@
-
-import { useEffect, useState } from "react";
+//Order confirmation page for ReserveDine application
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   CheckCircle2,
@@ -49,46 +49,91 @@ export default function OrderConfirmation() {
   const [retry, setRetry] = useState(0);
   const [copyMessage, setCopyMessage] = useState("");
 
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [trackingError, setTrackingError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [visible, setVisible] = useState(!document.hidden);
+  const refreshRef = useRef(null);
+
   useEffect(() => {
     let active = true;
+    let timer;
+    let controller;
+    let inFlight = false;
+    let latest = null;
+    let blocked = false;
+    const terminal = () => ["COMPLETED", "CANCELLED"].includes(latest?.status);
+    const schedule = () => {
+      clearTimeout(timer);
+      if (active && !document.hidden && !terminal() && !blocked) {
+        timer = setTimeout(() => loadOrder(), 15000);
+      }
+    };
+    setOrder(null);
+    setLoading(true);
+    setError("");
+    setTrackingError("");
+    setLastUpdated(null);
+    setCopyMessage("");
 
-    async function loadOrder() {
-      setLoading(true);
-      setError("");
-
+    async function loadOrder(manual = false) {
+      if (!active || inFlight || (!manual && document.hidden)) return;
+      clearTimeout(timer);
+      inFlight = true;
+      controller = new AbortController();
+      setRefreshing(true);
+      if (!latest) { setLoading(true); setError(""); }
       try {
-        const response = await getOrderById(orderId);
-
-        if (!response.success || !response.data) {
-          throw new Error(
-            response.message || "Order not found."
-          );
+        const response = await getOrderById(orderId, {
+          signal: controller.signal, timeout: 12000,
+        });
+        if (!active) return;
+        if (!response?.success || !response.data || !Array.isArray(response.data.items) || !STATUS_LABELS[response.data.status]) {
+          throw new Error("Invalid order response.");
         }
-
-        if (active) {
-          setOrder(response.data);
-        }
+        latest = response.data;
+        blocked = false;
+        setOrder(latest);
+        setLastUpdated(new Date());
+        setTrackingError("");
+        setError("");
       } catch (err) {
-        if (active) {
+        if (!active) return;
+        const status = err.response?.status;
+        const message = err.response?.data?.message || "Unable to refresh order. Please try again.";
+        if ([401, 403, 404].includes(status)) {
+          blocked = true;
+          latest = null;
           setOrder(null);
-
-          setError(
-            err.response?.data?.message ||
-              err.message ||
-              "Unable to retrieve your order."
-          );
+          setError(message);
+        } else if (latest) {
+          setTrackingError("Connection interrupted. Showing last known status; retrying automatically.");
+        } else {
+          setError(message);
         }
       } finally {
+        inFlight = false;
         if (active) {
           setLoading(false);
+          setRefreshing(false);
+          schedule();
         }
       }
     }
-
-    loadOrder();
-
+    const onVisibility = () => {
+      setVisible(!document.hidden);
+      clearTimeout(timer);
+      if (!document.hidden && !terminal() && !blocked) loadOrder();
+    };
+    refreshRef.current = () => loadOrder(true);
+    document.addEventListener("visibilitychange", onVisibility);
+    loadOrder(true);
     return () => {
       active = false;
+      clearTimeout(timer);
+      controller?.abort();
+      refreshRef.current = null;
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [orderId, retry]);
 
@@ -114,6 +159,16 @@ export default function OrderConfirmation() {
 
   const currentStep = steps.indexOf(order?.status);
   const isCancelled = order?.status === "CANCELLED";
+  const isPaid = order?.paymentStatus === "PAID";
+  const isRefunded = order?.paymentStatus === "REFUNDED";
+  const paymentClass = isRefunded ? "refunded" : isPaid ? "paid" : isCancelled ? "cancelled" : order?.paymentStatus === "FAILED" ? "failed" : "pending";
+  const paymentMessage = {
+    paid: "Payment received successfully.",
+    pending: "Payment is awaiting collection or confirmation.",
+    failed: "Payment was unsuccessful.",
+    refunded: "Your payment has been refunded.",
+    cancelled: "This order has been cancelled.",
+  }[paymentClass];
 
   return (
     <div className="rd-confirmation">
@@ -189,6 +244,7 @@ export default function OrderConfirmation() {
               </p>
 
               <span
+                aria-live="polite"
                 className={`rd-oc-status ${
                   isCancelled ? "rd-oc-status-cancelled" : ""
                 }`}
@@ -237,16 +293,23 @@ export default function OrderConfirmation() {
 
                   <button
                     className="rd-oc-refresh"
-                    onClick={() =>
-                      setRetry((value) => value + 1)
-                    }
+                    onClick={() => refreshRef.current?.()}
+                    disabled={refreshing}
                     aria-label="Refresh order status"
                   >
-                    <RefreshCw size={17} />
-                    Refresh
+                    <RefreshCw size={17} className={refreshing ? "rd-oc-spinner" : ""} />
+                    {refreshing ? "Updating..." : "Refresh"}
                   </button>
                 </div>
 
+                <div className="rd-oc-tracking" role="status">
+                  <span className="rd-oc-tracking-label">
+                    <span className={`rd-oc-live-dot ${trackingError || !visible || order.status === "COMPLETED" ? "rd-oc-live-paused" : ""}`} />
+                    {order.status === "COMPLETED" ? "Tracking completed" : trackingError ? "Reconnecting" : visible ? "Automatic tracking · every 15 seconds" : "Tracking paused"}
+                  </span>
+                  {lastUpdated && <small>Last updated: {lastUpdated.toLocaleTimeString("en-IN")}</small>}
+                  {trackingError && <small className="rd-oc-tracking-warning">{trackingError}</small>}
+                </div>
                 <div className="rd-oc-timeline">
                   {steps.map((step, index) => (
                     <div
@@ -349,9 +412,7 @@ export default function OrderConfirmation() {
 
                   <div className="rd-oc-total">
                     <span>
-                      {isCancelled
-                        ? "Order total"
-                        : "Total payable"}
+                      {isPaid ? "Total paid" : isCancelled || isRefunded ? "Order total" : "Total payable"}
                     </span>
 
                     <strong>
@@ -416,8 +477,8 @@ export default function OrderConfirmation() {
                     )}
                 </div>
 
-                <div className="rd-oc-payment">
-                  <Banknote size={28} />
+                <div className={`rd-oc-payment rd-oc-payment-${paymentClass}`}>
+                  {isPaid ? <CheckCircle2 size={28} /> : <Banknote size={28} />}
 
                   <div>
                     <strong>
@@ -426,9 +487,8 @@ export default function OrderConfirmation() {
                         : "Online payment"}
                     </strong>
 
-                    <small>
-                      Payment status: {order.paymentStatus}
-                    </small>
+                    <span className="rd-oc-payment-status">{order.paymentStatus}</span>
+                    <small>{paymentMessage}</small>
                   </div>
                 </div>
               </section>

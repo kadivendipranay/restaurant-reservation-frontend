@@ -2,14 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ShoppingBag,
-  IndianRupee,
   Clock3,
   CheckCircle2,
   Search,
   RefreshCw,
   ChevronLeft,
   ChevronRight,
-  Package,
   Truck,
   Utensils,
   XCircle,
@@ -31,6 +29,7 @@ import {
   collectAdminOrderPayment,
 } from "../services/adminOrderService";
 
+import AdminOrderAnalytics from "./AdminOrderAnalytics";
 import "../styles/AdminOrderManager.css";
 
 const PAGE_SIZE = 5;
@@ -141,21 +140,6 @@ const canCancelOrder = (order) =>
 
 const getErrorMessage = (error, fallback) =>
   error.response?.data?.message || fallback;
-
-function StatCard({ icon: Icon, label, value, tone }) {
-  return (
-    <article className={`aom-stat-card aom-tone-${tone}`}>
-      <div className="aom-stat-icon">
-        <Icon size={22} />
-      </div>
-
-      <div>
-        <p>{label}</p>
-        <h3>{value}</h3>
-      </div>
-    </article>
-  );
-}
 
 function OrderCard({ order, busy, onAction }) {
   const nextStatus = getNextStatus(order);
@@ -378,6 +362,7 @@ function OrderCard({ order, busy, onAction }) {
 export default function AdminOrderManager() {
   const [orders, setOrders] = useState([]);
   const [stats, setStats] = useState(null);
+  const [filterCounts, setFilterCounts] = useState(null);
 
   const [status, setStatus] = useState("ALL");
   const [orderType, setOrderType] = useState("ALL");
@@ -468,6 +453,15 @@ export default function AdminOrderManager() {
           throw new Error("Invalid pagination");
         }
 
+        const counts = response.filterCounts;
+        if (!counts || !STATUSES.every((item) =>
+          Number.isInteger(counts[item]) && counts[item] >= 0
+        )) {
+          throw new Error("Invalid filter counts");
+        }
+
+        setFilterCounts(counts);
+
         if (page > Math.max(totalPages, 1)) {
           setPage(Math.max(totalPages, 1));
           return;
@@ -482,6 +476,8 @@ export default function AdminOrderManager() {
       } catch (err) {
         if (active) {
           setOrders([]);
+          setFilterCounts(null);
+          setPagination({ total: 0, totalPages: 0 });
 
           setError(
             getErrorMessage(
@@ -684,6 +680,11 @@ export default function AdminOrderManager() {
     }
   };
 
+  const searchPending = search.trim() !== debouncedSearch;
+  const resultsLoading = loading || searchPending;
+  const hasFilters = Boolean(search.trim()) || status !== "ALL" ||
+    orderType !== "ALL" || paymentStatus !== "ALL";
+
   const actionTitle =
     action?.type === "cancel"
       ? "Cancel customer order"
@@ -732,81 +733,16 @@ export default function AdminOrderManager() {
         </button>
       </header>
 
-      <div
-        className="aom-stats-grid"
-        aria-busy={statsLoading}
-      >
-        <StatCard
-          icon={ShoppingBag}
-          label="Total orders"
-          value={statsLoading ? "…" : stats?.totalOrders ?? "—"}
-          tone="blue"
-        />
-
-        <StatCard
-          icon={Package}
-          label="New orders"
-          value={
-            statsLoading
-              ? "…"
-              : stats?.statusCounts?.PLACED ?? "—"
-          }
-          tone="amber"
-        />
-
-        <StatCard
-          icon={CheckCircle2}
-          label="Completed orders"
-          value={
-            statsLoading
-              ? "…"
-              : stats?.statusCounts?.COMPLETED ?? "—"
-          }
-          tone="green"
-        />
-
-        <StatCard
-          icon={XCircle}
-          label="Cancelled orders"
-          value={
-            statsLoading
-              ? "…"
-              : stats?.statusCounts?.CANCELLED ?? "—"
-          }
-          tone="red"
-        />
-
-        <StatCard
-          icon={IndianRupee}
-          label="Collected revenue"
-          value={
-            statsLoading
-              ? "…"
-              : stats
-                ? formatCurrency(stats.collectedAmount)
-                : "—"
-          }
-          tone="green"
-        />
-
-        <StatCard
-          icon={Banknote}
-          label="Pending payments"
-          value={
-            statsLoading
-              ? "…"
-              : stats
-                ? formatCurrency(stats.pendingAmount)
-                : "—"
-          }
-          tone="amber"
-        />
-      </div>
+      <AdminOrderAnalytics
+        stats={stats}
+        loading={statsLoading}
+        error={statsError}
+      />
 
       {statsError && (
         <div className="aom-alert aom-alert-error" role="alert">
           <AlertCircle size={18} />
-          <span>{statsError}</span>
+          <span>Statistics could not be refreshed.</span>
 
           <button type="button" onClick={refresh}>
             Retry
@@ -881,13 +817,9 @@ export default function AdminOrderManager() {
           >
             {STATUS_LABELS[item]}
 
-            {stats && (
-              <span>
-                {item === "ALL"
-                  ? stats.totalOrders
-                  : stats.statusCounts?.[item] ?? 0}
-              </span>
-            )}
+            <span>
+              {resultsLoading ? "…" : error ? "—" : filterCounts?.[item] ?? "—"}
+            </span>
           </button>
         ))}
       </div>
@@ -913,17 +845,17 @@ export default function AdminOrderManager() {
       <div className="aom-results-heading">
         <h3>Customer orders</h3>
 
-        <span>
-          {loading
+        <span role="status">
+          {resultsLoading
             ? "Loading..."
             : error
               ? "Orders unavailable"
-              : `${pagination.total} orders found`}
+              : `${pagination.total} ${pagination.total === 1 ? "order" : "orders"} found`}
         </span>
       </div>
 
-      <div aria-busy={loading}>
-        {loading ? (
+      <div aria-busy={resultsLoading}>
+        {resultsLoading ? (
           <div className="aom-loading" role="status">
             <RefreshCw size={28} className="aom-spin" />
             <p>Loading customer orders...</p>
@@ -944,20 +876,16 @@ export default function AdminOrderManager() {
           </div>
         ) : orders.length === 0 ? (
           <div className="aom-empty">
-            <ShoppingBag size={42} />
-            <h3>No orders found</h3>
-
-            <p>
-              Try changing your filters or search query.
-            </p>
-
-            <button
-              type="button"
-              className="aom-btn aom-btn-reset"
-              onClick={resetFilters}
-            >
-              Clear filters
-            </button>
+            {hasFilters ? <Search size={42} /> : <ShoppingBag size={42} />}
+            <h3>{hasFilters ? "No matching orders" : "No orders yet"}</h3>
+            <p>{hasFilters
+              ? "Try another customer name, phone number or order reference, or reset your filters."
+              : "New customer orders will appear here."}</p>
+            {hasFilters && (
+              <button type="button" className="aom-btn aom-btn-reset" onClick={resetFilters}>
+                Reset filters
+              </button>
+            )}
           </div>
         ) : (
           <div className="aom-orders-grid">
@@ -973,7 +901,7 @@ export default function AdminOrderManager() {
         )}
       </div>
 
-      {!loading &&
+      {!resultsLoading &&
         !error &&
         pagination.totalPages > 1 && (
           <nav

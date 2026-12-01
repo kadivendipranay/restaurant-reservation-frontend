@@ -459,7 +459,7 @@
 .aom-orders-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: stretch;
+  align-items: start;
   gap: 20px;
 }
 
@@ -785,7 +785,7 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
-  margin-top: auto;
+  margin-top: 0;
   padding-top: 20px;
 }
 
@@ -1467,3 +1467,6 @@
     transform: none;
   }
 }
+
+/* Stable filter counters during search and loading */
+.aom-section .aom-filter span { font-variant-numeric: tabular-nums; min-width: 24px; }
