@@ -62,3 +62,90 @@
   .aoa-section *,.aoa-section *::before,.aoa-section *::after{transition:none!important;animation:none!important}
   .aoa-section :is(.aoa-status-card:hover,.aoa-flow-node:hover,.aoa-revenue>div:hover,.aoa-status-card:hover .aoa-icon){transform:none}
 }
+
+
+
+/* =========================================
+   RESERVEDINE — MOBILE TOUCH EFFECTS
+========================================= */
+
+@media (hover: none), (pointer: coarse) {
+
+  /* Status card touch effect */
+  .aoa-status-card:active {
+    transform: scale(0.98);
+    background: #fffaf0;
+    border-color: #c9aa6a;
+    border-top-color: var(--tone);
+    box-shadow: 0 6px 18px #103b2d20;
+  }
+
+  /* Status icon */
+  .aoa-status-card:active .aoa-icon {
+    background: var(--tone);
+    color: #ffffff;
+    transform: scale(1.08);
+  }
+
+  /* Analytics panels */
+  .aoa-panel:active {
+    border-color: #c9aa6a;
+  }
+
+  /* Chart legend */
+  .aoa-legend > div:active {
+    background: #f9efd8;
+  }
+
+  /* Doughnut chart */
+  .aoa-donut .recharts-sector:active {
+    filter: brightness(1.15);
+  }
+
+  /* Bar chart */
+  .aoa-section .recharts-bar-rectangle:active {
+    filter: brightness(1.15);
+  }
+
+  /* Order lifecycle */
+  .aoa-flow-node:active {
+    transform: scale(0.98);
+    border-color: var(--tone);
+    background: color-mix(
+      in srgb,
+      var(--tone) 14%,
+      white
+    );
+  }
+
+  /* Cancellation branch */
+  .aoa-cancel-branch:active {
+    background: #fff5f5;
+    border-color: #be123c;
+  }
+
+  /* Collected revenue */
+  .aoa-revenue > div:first-child:active {
+    transform: scale(0.98);
+    background: #def0dc;
+    border-color: #86bd8a;
+  }
+
+  /* Pending payments */
+  .aoa-revenue > div:last-child:active {
+    transform: scale(0.98);
+    background: #ffedc5;
+    border-color: #d6ad56;
+  }
+}
+
+/* Mobile accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .aoa-status-card:active,
+  .aoa-status-card:active .aoa-icon,
+  .aoa-flow-node:active,
+  .aoa-revenue > div:active {
+    transform: none;
+  }
+}
+
