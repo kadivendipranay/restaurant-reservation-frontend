@@ -1,3 +1,4 @@
+// Checkout.jsx
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
@@ -11,6 +12,7 @@ import {
   previewOrder,
   placeOrder,
 } from "../services/orderService";
+import { createCheckoutSession } from "../services/paymentService";
 import "../styles/Checkout.css";
 
 const MODES = [
@@ -59,6 +61,9 @@ export default function Checkout() {
     notes: "",
   });
 
+  const [paymentMethod, setPaymentMethod] = useState("CASH");
+  const [savedOrderId, setSavedOrderId] = useState(null);
+  const [uncertainOrder, setUncertainOrder] = useState(false);
   const [summary, setSummary] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -159,10 +164,37 @@ export default function Checkout() {
     setError("");
   };
 
+  const redirectToStripe = async (orderId) => {
+    try {
+      const response = await createCheckoutSession(orderId);
+      const url = new URL(response.data.checkoutUrl);
+      if (url.origin !== "https://checkout.stripe.com" || url.username || url.password) {
+        throw new Error("Invalid payment redirect");
+      }
+      window.location.assign(url.href);
+    } catch (err) {
+      setError(err.response?.data?.message ||
+        "Your order is saved, but payment could not be opened. Retry payment for this order only.");
+    }
+  };
+
+  const retryPayment = async () => {
+    if (!savedOrderId || submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError("");
+    try {
+      await redirectToStripe(savedOrderId);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
   const submit = async (event) => {
     event.preventDefault();
 
-    if (submittingRef.current) return;
+    if (submittingRef.current || savedOrderId || uncertainOrder) return;
 
     setError("");
 
@@ -203,7 +235,7 @@ export default function Checkout() {
       orderType,
       customerName: details.name.trim(),
       phone: details.phone.trim(),
-      paymentMethod: "CASH",
+      paymentMethod,
       specialInstructions: details.notes.trim(),
 
       ...(mode === "Delivery"
@@ -226,17 +258,25 @@ export default function Checkout() {
         );
       }
 
-      // Clear cart only after successful order creation
-      clearCart();
-
-      navigate(`/order-confirmation/${encodeURIComponent(response.data._id)}`, {
-        replace: true,
-      });
+      const orderId = response.data._id;
+      if (paymentMethod === "ONLINE") {
+        setSavedOrderId(orderId);
+        // The order is saved. Retry only the payment, never order creation.
+        await redirectToStripe(orderId);
+      } else {
+        clearCart();
+        navigate(`/order-confirmation/${encodeURIComponent(orderId)}`, {
+          replace: true,
+        });
+      }
     } catch (err) {
-      setError(
-        err.response?.data?.message ||
-          "Order could not be confirmed. It may already have been saved. Verify it in the backend before retrying."
-      );
+      // A failed network response does not prove the order was not saved.
+      const status = err.response?.status;
+      if (!status || status >= 500 || status === 408 || status === 409) {
+        setUncertainOrder(true);
+      }
+      setError(err.response?.data?.message ||
+        "Order could not be confirmed. Check My Orders before placing another order.");
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -262,7 +302,15 @@ export default function Checkout() {
           <p>Choose how you would like to enjoy your meal.</p>
         </header>
 
-        {!cartCount ? (
+        {savedOrderId || uncertainOrder ? (
+          <section className="rd-co-panel rd-co-empty rd-co-recovery">
+            <h2>{savedOrderId ? "Your order is saved" : "Check your order status"}</h2>
+            <p>{savedOrderId ? "Continue payment for your existing order. Do not place another order." : "The order request may have succeeded. Check My Orders before trying again."}</p>
+            {error && <p className="rd-co-error" role="alert">{error}</p>}
+            {savedOrderId && <button type="button" className="rd-co-button" disabled={submitting} onClick={retryPayment}>{submitting ? "Opening Stripe…" : "Retry secure payment"}</button>}
+            <Link className="rd-co-back" to="/my-orders">View My Orders →</Link>
+          </section>
+        ) : !cartCount ? (
           <section className="rd-co-panel rd-co-empty">
             <h2>Your bag is empty</h2>
             <p>Explore our menu to find something delicious.</p>
@@ -401,22 +449,22 @@ export default function Checkout() {
               <section className="rd-co-panel">
                 <h2>03. Payment</h2>
 
-                <div className="rd-co-notice">
-                  <strong>💵 Cash payment</strong>
-
-                  <p>
-                    {mode === "Delivery"
-                      ? "Pay when your food is delivered."
-                      : mode === "Takeaway"
-                      ? "Pay when you collect your order."
-                      : "Pay at the restaurant."}
-                  </p>
+                <div className="rd-co-payment-options" role="group" aria-label="Payment method">
+                  {[
+                    { value: "CASH", icon: "💵", title: "Cash payment", description: mode === "Delivery" ? "Pay when your food is delivered." : mode === "Takeaway" ? "Pay when you collect your order." : "Pay at the restaurant." },
+                    { value: "ONLINE", icon: "💳", title: "Online payment", description: "Pay by card on secure Stripe Checkout (test mode)." },
+                  ].map((option) => (
+                    <button key={option.value} type="button" className="rd-co-payment-option"
+                      aria-pressed={paymentMethod === option.value}
+                      disabled={submitting || !!savedOrderId || uncertainOrder}
+                      onClick={() => { setPaymentMethod(option.value); setError(""); }}>
+                      <span className="rd-co-payment-icon" aria-hidden="true">{option.icon}</span>
+                      <span className="rd-co-payment-copy"><strong>{option.title}</strong><small>{option.description}</small></span>
+                      <span className="rd-co-payment-radio" aria-hidden="true" />
+                    </button>
+                  ))}
                 </div>
-
-                <small className="rd-co-muted">
-                  Online payment options will be available
-                  in a future update.
-                </small>
+                <small className="rd-co-muted">{paymentMethod === "ONLINE" ? "Test payments only. Card details are entered on Stripe, not ReserveDine." : "No online payment is required."}</small>
               </section>
             </div>
 
@@ -586,14 +634,14 @@ export default function Checkout() {
                 }
               >
                 {submitting
-                  ? "Placing your order..."
+                  ? (paymentMethod === "ONLINE" ? "Preparing secure payment..." : "Placing your order...")
                   : previewLoading
                   ? "Calculating total..."
                   : validSummary
-                  ? `Place order · ${formatMenuPrice(
+                  ? `${paymentMethod === "ONLINE" ? "Proceed to payment" : (paymentMethod === "ONLINE" ? "Proceed to payment" : "Place order")} · ${formatMenuPrice(
                       validSummary.totalAmount
                     )} →`
-                  : "Place order"}
+                  : (paymentMethod === "ONLINE" ? "Proceed to payment" : "Place order")}
               </button>
 
               <small className="rd-co-muted">
