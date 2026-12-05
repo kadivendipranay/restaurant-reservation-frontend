@@ -480,7 +480,10 @@ export default function FoodRecommendations() {
               >
                 Proceed to Checkout · {formatMenuPrice(total)} →
               </button>
-              <p className="fr-cart-note">Checkout preview only. Orders, taxes, delivery charges and payments are not connected yet.</p>
+             <p className="fr-cart-note">
+  Secure checkout. Review your order, applicable taxes,
+  delivery charges and payment options before placing your order.
+</p>
               <button type="button" className="fr-reset" onClick={clearCart}>Clear cart</button>
             </> : <div className="fr-empty"><h3>Your bag is empty</h3><p>Discover something delicious from our menu.</p><button type="button" onClick={() => { setCartOpen(false); document.getElementById("fr-menu")?.scrollIntoView({block:"start"}); }}>Explore menu</button></div>}
           </section>

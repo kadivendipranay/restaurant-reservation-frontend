@@ -1,3 +1,4 @@
+/* Order Confirmation Styles */
 .rd-confirmation{--green:#103b2d;--gold:#efbf5b;--cream:#fffdf7;--muted:#696c60;min-height:100vh;background:#f5efe3;color:#193a2d;font-family:"DM Sans",Arial,sans-serif}
 .rd-confirmation *{box-sizing:border-box}
 .rd-oc-main{max-width:1080px;margin:auto;padding:36px 24px 100px;display:grid;gap:24px}
@@ -74,3 +75,16 @@
 .rd-oc-tracking small{font-size:11px;color:#52624f}
 .rd-oc-tracking .rd-oc-tracking-warning{flex-basis:100%;color:#8a601d}
 .rd-oc-refresh:disabled{opacity:.6;cursor:not-allowed}
+
+/* Secure payment retry */
+.rd-oc-retry-payment{display:grid;gap:12px;margin-top:16px;min-width:0}
+.rd-oc-retry-button{min-height:52px;flex-wrap:wrap;line-height:1.5;font-size:14px;overflow-wrap:anywhere}
+.rd-oc-retry-button svg{flex-shrink:0}
+.rd-oc-retry-button:disabled{opacity:.65;cursor:not-allowed;transform:none;box-shadow:none}
+.rd-oc-secure-note{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-size:11px;text-align:center}
+.rd-oc-secure-note svg{flex-shrink:0;color:var(--green)}
+.rd-oc-payment-error{padding:12px 14px;background:#fce9e6;border:1px solid #eab9b3;border-radius:10px;color:#982c27;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+@media (hover:hover) and (pointer:fine){.rd-oc-retry-button:not(:disabled):hover{box-shadow:0 8px 22px #103b2d30;transform:translateY(-2px)}}
+@media (pointer:coarse){.rd-oc-retry-button:not(:disabled):active{transform:scale(.98)}}
+@media (max-width:520px){.rd-oc-retry-button{padding:13px 10px;font-size:13px;gap:7px}}
+@media (prefers-reduced-motion:reduce){.rd-oc-retry-button{transition:none;transform:none!important}}

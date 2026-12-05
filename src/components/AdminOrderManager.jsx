@@ -90,6 +90,10 @@ const formatDate = (value) => {
 };
 
 const getNextStatus = (order) => {
+  if (order.paymentMethod === "ONLINE" && order.paymentStatus !== "PAID") {
+    return null;
+  }
+
   switch (order.status) {
     case "PLACED":
       return "CONFIRMED";
@@ -136,13 +140,24 @@ const canCollectPayment = (order) => {
 const canCancelOrder = (order) =>
   ["PLACED", "CONFIRMED", "PREPARING", "READY"].includes(
     order.status
-  ) && order.paymentStatus === "PENDING";
+  ) && order.paymentMethod === "CASH" &&
+  order.paymentStatus === "PENDING";
 
 const getErrorMessage = (error, fallback) =>
   error.response?.data?.message || fallback;
 
 function OrderCard({ order, busy, onAction }) {
   const nextStatus = getNextStatus(order);
+  const onlinePaymentBlocked =
+    order.paymentMethod === "ONLINE" &&
+    order.paymentStatus !== "PAID" &&
+    !["COMPLETED", "CANCELLED"].includes(order.status);
+  const onlinePaymentMessage =
+    order.paymentStatus === "PENDING"
+      ? "Awaiting online payment"
+      : order.paymentStatus === "FAILED"
+        ? "Awaiting customer payment retry"
+        : "Online payment requires review";
 
   const TypeIcon =
     order.orderType === "DELIVERY"
@@ -289,6 +304,12 @@ function OrderCard({ order, busy, onAction }) {
       </div>
 
       <footer className="aom-order-actions">
+        {onlinePaymentBlocked && (
+          <span className="aom-note" role="status">
+            <Clock3 size={16} aria-hidden="true" />{" "}
+            {onlinePaymentMessage}
+          </span>
+        )}
         {nextStatus && (
           <button
             type="button"

@@ -1,0 +1,5 @@
+/* Extends the shared PaymentSuccess.css result-page design. */
+.rd-pc-note,.rd-pc-error{padding:14px 16px;border-radius:12px;font-size:14px;line-height:1.6;text-align:left;margin:16px 0}
+.rd-pc-note{background:#fff6e2;border:1px solid #e8d5a4;color:#72531c}
+.rd-pc-error{background:#fcebe8;border:1px solid #efc8c1;color:#922e26}
+.rd-pc-main .rd-ps-actions button:disabled{opacity:.65;cursor:wait;transform:none;box-shadow:none}

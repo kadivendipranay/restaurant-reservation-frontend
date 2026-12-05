@@ -429,6 +429,15 @@ export default function Navbar() {
                   </button>
                 </div>
               </div>
+              <button
+                type="button"
+                className="rdn-mobile-logout"
+                disabled={isLoggingOut}
+                onClick={handleLogout}
+              >
+                <LogOut size={18} aria-hidden="true" />
+                {isLoggingOut ? "Logging out…" : "Sign Out"}
+              </button>
             </>
           )}
         </div>

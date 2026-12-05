@@ -435,3 +435,37 @@ header.rdn-navbar .rdn-cart-icon svg {
 @media (min-width: 1401px) {
   .rdn-navbar .rdn-quick-actions:not(:has(.rdn-cart-link)) { display: none; }
 }
+
+
+/* Direct sign-out and scrollable navigation on compact screens. */
+.rdn-navbar .rdn-mobile-logout { display: none; }
+@media (max-width: 1400px) {
+  .rdn-navbar .rdn-panel {
+    overscroll-behavior-y: contain;
+    padding: 12px 18px 20px;
+    max-height: calc(100vh - 72px);
+    max-height: calc(100dvh - 72px);
+  }
+  .rdn-navbar .rdn-panel.is-open { justify-content: flex-start; gap: 10px; }
+  .rdn-navbar .rdn-links { flex: 0 0 auto; gap: 0; }
+  .rdn-navbar .rdn-actions { flex: 0 0 auto; gap: 8px; padding-top: 10px; }
+  .rdn-navbar .rdn-account { display: none; }
+  .rdn-navbar .rdn-mobile-logout {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 16px;
+    border: 1px solid #b48b4577;
+    border-radius: 7px;
+    background: transparent;
+    color: #fff8e9;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .rdn-navbar .rdn-mobile-logout:disabled { opacity: .6; cursor: not-allowed; }
+  .rdn-navbar .rdn-mobile-logout:active { background: #efbf5b20; }
+}

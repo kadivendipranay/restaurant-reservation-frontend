@@ -1,4 +1,4 @@
-
+/* MyOrders.css */
 .rd-orders {
   --green: #103b2d;
   --gold: #efbf5b;
@@ -621,3 +621,18 @@
     transition: none;
   }
 }
+
+/* Online payment retry */
+.rd-mo-meta .rd-mo-payment-tone { font-weight: 800; }
+.rd-mo-payment-paid { color: #21633e; }
+.rd-mo-payment-failed { color: #982c27; }
+.rd-mo-payment-pending { color: #8a601d; }
+.rd-mo-payment-refunded { color: #28588c; }
+.rd-mo-payment-notice { display: flex; align-items: flex-start; gap: 12px; padding: 14px; margin-bottom: 16px; background: #fce9e6; border: 1px solid #eab9b3; border-radius: 12px; color: #982c27; }
+.rd-mo-payment-notice > svg { flex-shrink: 0; }
+.rd-mo-payment-notice > div { display: grid; gap: 5px; min-width: 0; }
+.rd-mo-payment-notice small { font-size: 12px; line-height: 1.6; }
+.rd-mo-retry-payment { min-height: 46px; }
+.rd-mo-secure-payment { display: flex; align-items: center; gap: 6px; margin-top: 12px; color: #52624f; font-size: 12px; }
+@media (max-width: 520px) { .rd-mo-actions > .rd-mo-retry-payment { flex: 1 0 100%; } }
+@media (prefers-reduced-motion: no-preference) { .rd-mo-retry-payment:not(:disabled):active { transform: scale(.98); } }

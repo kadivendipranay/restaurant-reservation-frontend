@@ -6,14 +6,25 @@ import {
   useNavigate,
 } from "react-router-dom";
 import Navbar from "../components/Navbar";
+import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
-import { formatMenuPrice } from "../data/menuData";
 import {
   previewOrder,
   placeOrder,
 } from "../services/orderService";
 import { createCheckoutSession } from "../services/paymentService";
 import "../styles/Checkout.css";
+
+const checkoutCurrency = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+function formatCheckoutPrice(amount) {
+  return checkoutCurrency.format(amount);
+}
 
 const MODES = [
   {
@@ -36,7 +47,41 @@ const MODES = [
   },
 ];
 
+const ORDER_ID = /^[a-f0-9]{24}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+// JWT claims are used only to namespace browser recovery, not authorization.
+function recoveryKey(token) {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const claims = JSON.parse(atob(payload));
+    const id = claims.userId || claims.id || claims._id;
+    return ORDER_ID.test(id || "") ? `reservedine.checkout.v1.${id}` : null;
+  } catch { return null; }
+}
+
+function readRecovery(key) {
+  if (!key) return { blocked: true };
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const record = JSON.parse(raw);
+    if (!UUID.test(record.key || "") ||
+        (record.orderId ? !ORDER_ID.test(record.orderId) : !record.orderData)) {
+      return { blocked: true };
+    }
+    return record;
+  } catch { return { blocked: true }; }
+}
+
 export default function Checkout() {
+  const { token } = useAuth();
+  const key = recoveryKey(token);
+  // Remount on account changes so recovery state cannot cross accounts.
+  return <CheckoutContent key={key || "unavailable"} storageKey={key} />;
+}
+
+function CheckoutContent({ storageKey }) {
   const {
     cartItems,
     cartCount,
@@ -62,8 +107,26 @@ export default function Checkout() {
   });
 
   const [paymentMethod, setPaymentMethod] = useState("CASH");
-  const [savedOrderId, setSavedOrderId] = useState(null);
-  const [uncertainOrder, setUncertainOrder] = useState(false);
+  const [recovery, setRecovery] = useState(() => readRecovery(storageKey));
+  const savedOrderId = recovery?.orderId || null;
+  const uncertainOrder = Boolean(recovery && !savedOrderId);
+
+  const persistRecovery = (record) => {
+    if (!storageKey) throw new Error("Checkout recovery is unavailable.");
+    sessionStorage.setItem(storageKey, JSON.stringify(record));
+    setRecovery(record);
+  };
+
+  const openSavedOrder = () => {
+    if (!savedOrderId || submittingRef.current) return;
+    try {
+      sessionStorage.removeItem(storageKey);
+      setRecovery(null);
+      navigate(`/order-confirmation/${encodeURIComponent(savedOrderId)}`, { replace: true });
+    } catch {
+      setError("Unable to clear checkout recovery. Open My Orders to view your order.");
+    }
+  };
   const [summary, setSummary] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -93,7 +156,7 @@ export default function Checkout() {
 
   // Fetch authoritative prices from the backend
   useEffect(() => {
-    if (!items.length) {
+    if (!items.length || recovery) {
       setSummary(null);
       setPreviewLoading(false);
       setPreviewError("");
@@ -147,7 +210,7 @@ export default function Checkout() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [items, orderType, previewKey, retryCount]);
+  }, [items, orderType, previewKey, retryCount, recovery]);
 
   const update = (event) => {
     const { name, value } = event.target;
@@ -178,17 +241,55 @@ export default function Checkout() {
     }
   };
 
-  const retryPayment = async () => {
-    if (!savedOrderId || submittingRef.current) return;
+  // A retry always sends the original payload and original UUID.
+  const sendOrder = async (record, fresh = false) => {
+    if (submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
     setError("");
     try {
-      await redirectToStripe(savedOrderId);
+      const response = await placeOrder(record.orderData, record.key);
+      const order = response.data;
+      if (!response.success || !ORDER_ID.test(order?._id || "") ||
+          typeof response.reused !== "boolean") {
+        throw new Error("Order response could not be verified.");
+      }
+      // Replace personal request details with the confirmed order reference.
+      persistRecovery({ key: record.key, orderId: order._id });
+      // Only clear on a fresh, non-replayed submission. Recovery must not
+      // erase items the customer may have added after the original request.
+      if (fresh && !response.reused) clearCart();
+      if (fresh && !response.reused && order.paymentMethod === "ONLINE" &&
+          order.status === "PLACED" && order.paymentStatus === "PENDING") {
+        await redirectToStripe(order._id);
+      } else {
+        // Use the confirmation page to determine the current payment action.
+        sessionStorage.removeItem(storageKey);
+        setRecovery(null);
+        navigate(`/order-confirmation/${encodeURIComponent(order._id)}`, { replace: true });
+      }
+    } catch (err) {
+      setError(err.response?.data?.message ||
+        "Order could not be confirmed. Retry the original request or check My Orders.");
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
+  };
+
+  const retryOrder = () => {
+    if (recovery?.orderData && !recovery.blocked) sendOrder(recovery);
+  };
+
+  // Explicitly abandon only after the customer checks order history.
+  const abandonRecovery = () => {
+    if (submittingRef.current || !storageKey) return;
+    if (!window.confirm("Have you checked My Orders? Starting a new checkout could create a duplicate if the previous request succeeded.")) return;
+    try {
+      sessionStorage.removeItem(storageKey);
+      setRecovery(null);
+      setError("");
+    } catch { setError("Unable to reset checkout recovery."); }
   };
 
   const submit = async (event) => {
@@ -246,40 +347,18 @@ export default function Checkout() {
         : {}),
     };
 
-    submittingRef.current = true;
-    setSubmitting(true);
-
     try {
-      const response = await placeOrder(orderData);
-
-      if (!response.success || !/^[a-f0-9]{24}$/i.test(response.data?._id || "")) {
-        throw new Error(
-          response.message || "Order placement failed."
-        );
+      // Persist before making any network request. Fail closed if storage fails.
+      const existing = readRecovery(storageKey);
+      if (existing) {
+        setRecovery(existing);
+        return;
       }
-
-      const orderId = response.data._id;
-      if (paymentMethod === "ONLINE") {
-        setSavedOrderId(orderId);
-        // The order is saved. Retry only the payment, never order creation.
-        await redirectToStripe(orderId);
-      } else {
-        clearCart();
-        navigate(`/order-confirmation/${encodeURIComponent(orderId)}`, {
-          replace: true,
-        });
-      }
-    } catch (err) {
-      // A failed network response does not prove the order was not saved.
-      const status = err.response?.status;
-      if (!status || status >= 500 || status === 408 || status === 409) {
-        setUncertainOrder(true);
-      }
-      setError(err.response?.data?.message ||
-        "Order could not be confirmed. Check My Orders before placing another order.");
-    } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
+      const record = { key: crypto.randomUUID(), orderData };
+      persistRecovery(record);
+      await sendOrder(record, true);
+    } catch {
+      setError("Unable to save checkout recovery. No new order was submitted. Check browser storage and try again.");
     }
   };
 
@@ -304,11 +383,16 @@ export default function Checkout() {
 
         {savedOrderId || uncertainOrder ? (
           <section className="rd-co-panel rd-co-empty rd-co-recovery">
-            <h2>{savedOrderId ? "Your order is saved" : "Check your order status"}</h2>
-            <p>{savedOrderId ? "Continue payment for your existing order. Do not place another order." : "The order request may have succeeded. Check My Orders before trying again."}</p>
+            <h2>{savedOrderId ? "Your order is saved" : "Recover your checkout"}</h2>
+            <p>{savedOrderId ? "View your existing order to check its payment status or continue payment." : recovery?.blocked ? "Checkout recovery is unavailable. Check My Orders before starting another checkout." : "Your previous request may have succeeded. Retry the original request safely using the same checkout key."}</p>
             {error && <p className="rd-co-error" role="alert">{error}</p>}
-            {savedOrderId && <button type="button" className="rd-co-button" disabled={submitting} onClick={retryPayment}>{submitting ? "Opening Stripe…" : "Retry secure payment"}</button>}
+            {savedOrderId ? (
+              <button type="button" className="rd-co-button" disabled={submitting} onClick={openSavedOrder}>View saved order</button>
+            ) : recovery?.orderData && !recovery.blocked ? (
+              <button type="button" className="rd-co-button" disabled={submitting} onClick={retryOrder}>{submitting ? "Checking your order…" : "Retry original checkout"}</button>
+            ) : null}
             <Link className="rd-co-back" to="/my-orders">View My Orders →</Link>
+            {!savedOrderId && storageKey && <button type="button" className="rd-co-button" disabled={submitting} onClick={abandonRecovery}>Start a new checkout after checking orders</button>}
           </section>
         ) : !cartCount ? (
           <section className="rd-co-panel rd-co-empty">
@@ -508,7 +592,7 @@ export default function Checkout() {
                       <strong>{food.name}</strong>
 
                       <small>
-                        {formatMenuPrice(
+                        {formatCheckoutPrice(
                           serverItem?.price ?? food.price
                         )}{" "}
                         each
@@ -546,7 +630,7 @@ export default function Checkout() {
                     </div>
 
                     <strong>
-                      {formatMenuPrice(
+                      {formatCheckoutPrice(
                         serverItem?.itemTotal ??
                           food.totalPrice
                       )}
@@ -585,32 +669,28 @@ export default function Checkout() {
                   <div>
                     <span>Item subtotal</span>
                     <strong>
-                      {formatMenuPrice(validSummary.subtotal)}
+                      {formatCheckoutPrice(validSummary.subtotal)}
                     </strong>
                   </div>
 
                   <div>
                     <span>Tax</span>
                     <strong>
-                      {formatMenuPrice(validSummary.tax)}
+                      {formatCheckoutPrice(validSummary.tax)}
                     </strong>
                   </div>
 
                   <div>
                     <span>Delivery fee</span>
                     <strong>
-                      {validSummary.deliveryCharge === 0
-                        ? "₹0"
-                        : formatMenuPrice(
-                            validSummary.deliveryCharge
-                          )}
+                      {formatCheckoutPrice(validSummary.deliveryCharge)}
                     </strong>
                   </div>
 
                   <div className="rd-co-total">
                     <span>Total payable</span>
                     <strong>
-                      {formatMenuPrice(
+                      {formatCheckoutPrice(
                         validSummary.totalAmount
                       )}
                     </strong>
@@ -624,25 +704,32 @@ export default function Checkout() {
                 </p>
               )}
 
-              <button
-                className="rd-co-button"
-                type="submit"
-                disabled={
-                  submitting ||
-                  previewLoading ||
-                  !validSummary
-                }
-              >
-                {submitting
-                  ? (paymentMethod === "ONLINE" ? "Preparing secure payment..." : "Placing your order...")
-                  : previewLoading
-                  ? "Calculating total..."
-                  : validSummary
-                  ? `${paymentMethod === "ONLINE" ? "Proceed to payment" : (paymentMethod === "ONLINE" ? "Proceed to payment" : "Place order")} · ${formatMenuPrice(
-                      validSummary.totalAmount
-                    )} →`
-                  : (paymentMethod === "ONLINE" ? "Proceed to payment" : "Place order")}
-              </button>
+
+                  <button
+  className="rd-co-button"
+  type="submit"
+  disabled={
+    submitting ||
+    previewLoading ||
+    !validSummary
+  }
+>
+  {submitting
+    ? paymentMethod === "ONLINE"
+      ? "Preparing secure payment..."
+      : "Placing your order..."
+    : previewLoading
+    ? "Calculating total..."
+    : validSummary
+    ? `${
+        paymentMethod === "ONLINE"
+          ? "Proceed to payment"
+          : "Place order"
+      } · ${formatCheckoutPrice(validSummary.totalAmount)} →`
+    : paymentMethod === "ONLINE"
+    ? "Proceed to payment"
+    : "Place order"}
+</button>
 
               <small className="rd-co-muted">
                 🔒 Secure checkout · Server-verified pricing

@@ -1,4 +1,4 @@
-
+// MyOrders.jsx
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -12,6 +12,8 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
+  CreditCard,
+  ShieldCheck,
 } from "lucide-react";
 
 import Navbar from "../components/Navbar";
@@ -20,6 +22,7 @@ import {
   cancelOrder,
 } from "../services/orderService";
 
+import { createCheckoutSession } from "../services/paymentService";
 import "../styles/MyOrders.css";
 
 const PAGE_SIZE = 10;
@@ -70,7 +73,23 @@ const formatDate = (date) =>
 
 const canCancel = (order) =>
   order.status === "PLACED" &&
-  order.paymentStatus === "PENDING";
+  order.paymentStatus === "PENDING" &&
+  order.paymentMethod === "CASH";
+
+const canContinuePayment = (order) =>
+  order.status === "PLACED" &&
+  order.paymentMethod === "ONLINE" &&
+  order.paymentProvider === "STRIPE" &&
+  ["PENDING", "FAILED"].includes(order.paymentStatus);
+
+const canViewPayment = (order) =>
+  order.paymentMethod === "ONLINE" &&
+  order.paymentProvider === "STRIPE" &&
+  order.paymentStatus === "PAID";
+
+const paymentTone = (status) => ({
+  PAID: "paid", FAILED: "failed", PENDING: "pending", REFUNDED: "refunded",
+}[status] || "neutral");
 
 export default function MyOrders() {
   const [orders, setOrders] = useState([]);
@@ -96,6 +115,25 @@ export default function MyOrders() {
 
   const cancellingRef = useRef(false);
   const dialogRef = useRef(null);
+  const [paymentOrderId, setPaymentOrderId] = useState(null);
+  const [paymentError, setPaymentError] = useState(null);
+  const paymentLock = useRef(false);
+  const paymentRequest = useRef(null);
+
+  useEffect(() => () => paymentRequest.current?.abort(), []);
+
+  // Reset the redirect lock when returning via the browser back button.
+  useEffect(() => {
+    function onPageShow(event) {
+      if (event.persisted) {
+        paymentLock.current = false;
+        setPaymentOrderId(null);
+        setRefreshKey((value) => value + 1);
+      }
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   // Retrieve authenticated customer's orders
   useEffect(() => {
@@ -193,8 +231,40 @@ export default function MyOrders() {
     setRefreshKey((value) => value + 1);
   }
 
+  async function continuePayment(order) {
+    if (!canContinuePayment(order) || paymentLock.current || cancellingRef.current || selectedOrder) return;
+    paymentLock.current = true;
+    setPaymentOrderId(order._id);
+    setPaymentError(null);
+    const controller = new AbortController();
+    paymentRequest.current = controller;
+    let redirecting = false;
+    try {
+      const response = await createCheckoutSession(order._id, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (response?.success !== true || response.data?.orderId !== order._id) {
+        throw new Error("Invalid checkout response");
+      }
+      const url = new URL(response.data.checkoutUrl);
+      if (url.origin !== "https://checkout.stripe.com" || url.username || url.password) {
+        throw new Error("Invalid checkout destination");
+      }
+      window.location.assign(url.href);
+      redirecting = true;
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setPaymentError({ orderId: order._id, message: err.response?.data?.message || "Unable to open secure checkout. Refresh your orders or view order details before trying again." });
+      }
+    } finally {
+      if (!controller.signal.aborted && !redirecting) {
+        paymentLock.current = false;
+        setPaymentOrderId(null);
+      }
+    }
+  }
+
   function openCancelDialog(order) {
-    if (!canCancel(order)) return;
+    if (!canCancel(order) || paymentLock.current) return;
 
     setSelectedOrder(order);
     setReason("");
@@ -301,7 +371,7 @@ export default function MyOrders() {
             <button
               type="button"
               className="rd-mo-refresh"
-              disabled={loading || cancelling}
+              disabled={loading || cancelling || Boolean(paymentOrderId)}
               onClick={refreshOrders}
             >
               <RefreshCw
@@ -519,7 +589,7 @@ export default function MyOrders() {
 
                     <div>
                       <small>Payment</small>
-                      <strong>
+                      <strong className={`rd-mo-payment-tone rd-mo-payment-${paymentTone(order.paymentStatus)}`}>
                         {order.paymentMethod === "CASH"
                           ? "Cash"
                           : "Online"}{" "}
@@ -543,7 +613,37 @@ export default function MyOrders() {
                       </p>
                     )}
 
+                  {canContinuePayment(order) && (
+                    <div className="rd-mo-payment-notice">
+                      <AlertCircle size={20} aria-hidden="true" />
+                      <div>
+                        <strong>{order.paymentStatus === "PENDING" ? "Payment confirmation pending" : "Payment unsuccessful"}</strong>
+                        <small>{order.paymentStatus === "PENDING" ? "Resume your existing checkout. If you already paid, check your payment status first." : "Retry securely using the same order. No new order is needed."}</small>
+                      </div>
+                    </div>
+                  )}
+                  {paymentError?.orderId === order._id && (
+                    <p className="rd-mo-error" role="alert">{paymentError.message}</p>
+                  )}
                   <footer className="rd-mo-actions">
+                    {canContinuePayment(order) && (
+                      <button type="button" className="rd-mo-primary rd-mo-retry-payment"
+                        disabled={Boolean(paymentOrderId) || cancelling}
+                        onClick={() => continuePayment(order)}>
+                        {paymentOrderId === order._id ? <RefreshCw size={18} className="rd-mo-spinner" /> : <CreditCard size={18} />}
+                        {paymentOrderId === order._id ? "Opening secure checkout..." : `${order.paymentStatus === "PENDING" ? "Resume Payment" : "Retry Payment"} · ${formatPrice(order.totalAmount)}`}
+                      </button>
+                    )}
+                    {canViewPayment(order) && (
+                      <Link className="rd-mo-primary" to={`/payment-success?orderId=${encodeURIComponent(order._id)}`}>
+                        <ShieldCheck size={17} /> View Payment
+                      </Link>
+                    )}
+                    {canContinuePayment(order) && order.paymentStatus === "PENDING" && (
+                      <Link className="rd-mo-primary" to={`/payment-cancelled?orderId=${encodeURIComponent(order._id)}`}>
+                        Check payment status
+                      </Link>
+                    )}
                     <Link
                       className="rd-mo-primary"
                       to={`/order-confirmation/${order._id}`}
@@ -556,7 +656,7 @@ export default function MyOrders() {
                       <button
                         type="button"
                         className="rd-mo-danger"
-                        disabled={cancelling}
+                        disabled={cancelling || Boolean(paymentOrderId)}
                         onClick={() =>
                           openCancelDialog(order)
                         }
@@ -565,6 +665,7 @@ export default function MyOrders() {
                       </button>
                     )}
                   </footer>
+                  {canContinuePayment(order) && <small className="rd-mo-secure-payment"><ShieldCheck size={15} /> Secure payment powered by Stripe</small>}
                 </article>
               );
             })}
@@ -581,7 +682,7 @@ export default function MyOrders() {
             >
               <button
                 type="button"
-                disabled={page <= 1}
+                disabled={page <= 1 || Boolean(paymentOrderId)}
                 onClick={() =>
                   setPage((value) => value - 1)
                 }
@@ -596,7 +697,7 @@ export default function MyOrders() {
 
               <button
                 type="button"
-                disabled={page >= pagination.totalPages}
+                disabled={page >= pagination.totalPages || Boolean(paymentOrderId)}
                 onClick={() =>
                   setPage((value) => value + 1)
                 }

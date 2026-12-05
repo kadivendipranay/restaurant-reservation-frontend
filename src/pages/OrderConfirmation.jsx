@@ -11,10 +11,12 @@ import {
   Copy,
   ArrowRight,
   AlertCircle,
+  ShieldCheck,
 } from "lucide-react";
 
 import Navbar from "../components/Navbar";
 import { getOrderById } from "../services/orderService";
+import { createCheckoutSession } from "../services/paymentService";
 import "../styles/OrderConfirmation.css";
 
 const ORDER_TYPES = {
@@ -54,6 +56,29 @@ export default function OrderConfirmation() {
   const [refreshing, setRefreshing] = useState(false);
   const [visible, setVisible] = useState(!document.hidden);
   const refreshRef = useRef(null);
+  const paymentLock = useRef(false);
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [paymentError, setPaymentError] = useState("");
+  const paymentRequest = useRef(null);
+
+  useEffect(() => {
+    setPaymentError("");
+    setPaymentLoading(false);
+    paymentLock.current = false;
+    const onPageShow = (event) => {
+      if (event.persisted) {
+        paymentLock.current = false;
+        setPaymentLoading(false);
+        refreshRef.current?.();
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      paymentRequest.current?.abort();
+      paymentRequest.current = null;
+    };
+  }, [orderId]);
 
   useEffect(() => {
     let active = true;
@@ -161,11 +186,55 @@ export default function OrderConfirmation() {
   const isCancelled = order?.status === "CANCELLED";
   const isPaid = order?.paymentStatus === "PAID";
   const isRefunded = order?.paymentStatus === "REFUNDED";
+  const isStripePayment = order?.paymentMethod === "ONLINE" &&
+    order?.paymentProvider === "STRIPE";
+  const canResumePayment = isStripePayment && order?.status === "PLACED" &&
+    order?.paymentStatus === "PENDING";
+  const canRetryPayment = isStripePayment && order?.status === "PLACED" &&
+    order?.paymentStatus === "FAILED";
+  const canOpenCheckout = canResumePayment || canRetryPayment;
+
+  async function openCheckout() {
+    if (!canOpenCheckout || trackingError || paymentLock.current) return;
+    paymentLock.current = true;
+    setPaymentLoading(true);
+    setPaymentError("");
+    const controller = new AbortController();
+    paymentRequest.current = controller;
+    let redirecting = false;
+    try {
+      const response = await createCheckoutSession(orderId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (response?.success !== true || response.data?.orderId !== orderId) {
+        throw new Error("Invalid checkout response");
+      }
+      const url = new URL(response.data.checkoutUrl);
+      if (url.origin !== "https://checkout.stripe.com" || url.username || url.password) {
+        throw new Error("Invalid checkout destination");
+      }
+      window.location.assign(url.href);
+      redirecting = true;
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setPaymentError(err.response?.data?.message ||
+          "Unable to open secure checkout. Refresh your order and try again.");
+        refreshRef.current?.();
+      }
+    } finally {
+      if (!controller.signal.aborted && !redirecting) {
+        paymentLock.current = false;
+        setPaymentLoading(false);
+      }
+    }
+  }
+
   const paymentClass = isRefunded ? "refunded" : isPaid ? "paid" : isCancelled ? "cancelled" : order?.paymentStatus === "FAILED" ? "failed" : "pending";
   const paymentMessage = {
     paid: "Payment received successfully.",
-    pending: "Payment is awaiting collection or confirmation.",
-    failed: "Payment was unsuccessful.",
+    pending: canResumePayment ? "Your order is saved. Resume secure checkout, or check payment status first if you already paid." : "Payment is awaiting collection or confirmation.",
+    failed: canRetryPayment ? "Payment was unsuccessful. You can retry using the same order." : "Payment was unsuccessful.",
     refunded: "Your payment has been refunded.",
     cancelled: "This order has been cancelled.",
   }[paymentClass];
@@ -491,6 +560,33 @@ export default function OrderConfirmation() {
                     <small>{paymentMessage}</small>
                   </div>
                 </div>
+                {(canOpenCheckout || paymentLoading) && (
+                  <div className="rd-oc-retry-payment">
+                    <button type="button" className="rd-oc-button rd-oc-retry-button"
+                      onClick={openCheckout} disabled={paymentLoading || !canOpenCheckout || !!trackingError}
+                      aria-busy={paymentLoading}>
+                      <RefreshCw size={19} className={paymentLoading ? "rd-oc-spinner" : ""} />
+                      {paymentLoading ? "Opening secure checkout..." : `${canResumePayment ? "Resume Payment" : "Retry Payment"} · ${formatPrice(order.totalAmount)}`}
+                      {!paymentLoading && <ArrowRight size={18} />}
+                    </button>
+                    <small className="rd-oc-secure-note"><ShieldCheck size={15} /> Secure payment powered by Stripe</small>
+                  </div>
+                )}
+                {canResumePayment && !paymentLoading && (
+                  <div className="rd-oc-retry-payment">
+                    <Link className="rd-oc-secondary" to={`/payment-cancelled?orderId=${encodeURIComponent(orderId)}`}>
+                      Check payment status <ArrowRight size={18} />
+                    </Link>
+                  </div>
+                )}
+                {isStripePayment && isPaid && !paymentLoading && (
+                  <div className="rd-oc-retry-payment">
+                    <Link className="rd-oc-button" to={`/payment-success?orderId=${encodeURIComponent(orderId)}`}>
+                      <ShieldCheck size={19} /> View Payment <ArrowRight size={18} />
+                    </Link>
+                  </div>
+                )}
+                {paymentError && !isPaid && <p className="rd-oc-payment-error" role="alert">{paymentError}</p>}
               </section>
             </div>
 
