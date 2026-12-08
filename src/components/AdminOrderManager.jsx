@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ShoppingBag,
@@ -30,6 +29,7 @@ import {
 } from "../services/adminOrderService";
 
 import AdminOrderAnalytics from "./AdminOrderAnalytics";
+import PaymentCelebration from "./PaymentCelebration";
 import "../styles/AdminOrderManager.css";
 
 const PAGE_SIZE = 5;
@@ -407,6 +407,7 @@ export default function AdminOrderManager() {
   const [error, setError] = useState("");
   const [statsError, setStatsError] = useState("");
   const [message, setMessage] = useState("");
+  const [celebration, setCelebration] = useState(null);
 
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -679,6 +680,18 @@ export default function AdminOrderManager() {
       setMessage(
         response.message || "Order updated successfully."
       );
+
+      // Celebrate only a successful cash collection response.
+      if (
+        action.type === "payment" &&
+        action.order.paymentMethod === "CASH" &&
+        action.order.paymentStatus === "PENDING"
+      ) {
+        setCelebration({
+          id: `admin-cash-payment-${action.order._id}`,
+          amount: Number(action.order.totalAmount),
+        });
+      }
 
       setAction(null);
       setReason("");
@@ -1088,6 +1101,16 @@ export default function AdminOrderManager() {
           </form>
         )}
       </dialog>
+
+      <PaymentCelebration
+        key={celebration?.id || "idle"}
+        active={Boolean(celebration)}
+        celebrationId={celebration?.id}
+        amount={celebration?.amount}
+        title="Cash Payment Successful!"
+        message="Cash payment has been recorded successfully."
+        duration={4500}
+      />
     </section>
   );
 }

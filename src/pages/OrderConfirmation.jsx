@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import Navbar from "../components/Navbar";
+import PaymentCelebration from "../components/PaymentCelebration";
 import { getOrderById } from "../services/orderService";
 import { createCheckoutSession } from "../services/paymentService";
 import "../styles/OrderConfirmation.css";
@@ -46,6 +47,7 @@ export default function OrderConfirmation() {
   const { orderId } = useParams();
 
   const [order, setOrder] = useState(null);
+  const [celebration, setCelebration] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -95,6 +97,7 @@ export default function OrderConfirmation() {
       }
     };
     setOrder(null);
+    setCelebration(null);
     setLoading(true);
     setError("");
     setTrackingError("");
@@ -116,7 +119,19 @@ export default function OrderConfirmation() {
         if (!response?.success || !response.data || !Array.isArray(response.data.items) || !STATUS_LABELS[response.data.status]) {
           throw new Error("Invalid order response.");
         }
-        latest = response.data;
+        const nextOrder = response.data;
+        if (
+          latest?.paymentStatus === "PENDING" &&
+          latest.paymentMethod === "CASH" &&
+          nextOrder.paymentMethod === "CASH" &&
+          nextOrder.paymentStatus === "PAID" &&
+          String(latest._id) === String(nextOrder._id) &&
+          String(nextOrder._id) === orderId
+        ) {
+          setCelebration({ orderId, amount: nextOrder.totalAmount });
+        }
+        if (nextOrder.paymentStatus !== "PAID") setCelebration(null);
+        latest = nextOrder;
         blocked = false;
         setOrder(latest);
         setLastUpdated(new Date());
@@ -242,6 +257,14 @@ export default function OrderConfirmation() {
   return (
     <div className="rd-confirmation">
       <Navbar />
+      <PaymentCelebration
+        active={Boolean(celebration?.orderId === orderId && order?.paymentMethod === "CASH" && order?.paymentStatus === "PAID" && !error)}
+        celebrationId={celebration ? `customer-payment-${celebration.orderId.toLowerCase()}` : null}
+        amount={celebration?.amount}
+        title="Payment Successful!"
+        message="Your cash payment has been confirmed. Thank you for choosing ReserveDine."
+        duration={4500}
+      />
 
       <main className="rd-oc-main">
         {loading ? (
